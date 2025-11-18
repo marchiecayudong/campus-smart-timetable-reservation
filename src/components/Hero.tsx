@@ -1,8 +1,38 @@
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { Calendar, Clock, Users } from "lucide-react";
+import { Calendar, Clock, Users, LogIn, LogOut } from "lucide-react";
 import heroBg from "@/assets/hero-bg.jpg";
 
 const Hero = () => {
+  const navigate = useNavigate();
+  const [user, setUser] = useState<any>(null);
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUser(session?.user || null);
+    });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      setUser(session?.user || null);
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const handleAuthClick = () => {
+    if (user) {
+      navigate("/dashboard");
+    } else {
+      navigate("/auth");
+    }
+  };
+
+  const handleSignOut = async () => {
+    await supabase.auth.signOut();
+    setUser(null);
+  };
   return (
     <section className="relative min-h-[90vh] flex items-center justify-center overflow-hidden">
       {/* Background Image with Overlay */}
@@ -48,21 +78,47 @@ const Hero = () => {
 
           {/* CTA Buttons */}
           <div className="flex flex-col sm:flex-row gap-4 justify-center items-center pt-4">
-            <Button 
-              size="lg" 
-              variant="hero"
-              className="group"
-            >
-              Get Started
-              <Calendar className="ml-2 w-5 h-5 group-hover:rotate-12 transition-transform" />
-            </Button>
-            <Button 
-              size="lg" 
-              variant="heroOutline"
-            >
-              <Users className="mr-2 w-5 h-5" />
-              View Demo
-            </Button>
+            {user ? (
+              <>
+                <Button 
+                  size="lg" 
+                  variant="hero"
+                  className="group"
+                  onClick={handleAuthClick}
+                >
+                  Go to Dashboard
+                  <Calendar className="ml-2 w-5 h-5 group-hover:rotate-12 transition-transform" />
+                </Button>
+                <Button 
+                  size="lg" 
+                  variant="heroOutline"
+                  onClick={handleSignOut}
+                >
+                  <LogOut className="mr-2 w-5 h-5" />
+                  Sign Out
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button 
+                  size="lg" 
+                  variant="hero"
+                  className="group"
+                  onClick={handleAuthClick}
+                >
+                  <LogIn className="mr-2 w-5 h-5" />
+                  Sign In
+                </Button>
+                <Button 
+                  size="lg" 
+                  variant="heroOutline"
+                  onClick={() => navigate("/auth")}
+                >
+                  <Users className="mr-2 w-5 h-5" />
+                  Sign Up
+                </Button>
+              </>
+            )}
           </div>
 
           {/* Stats */}
