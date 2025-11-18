@@ -1,8 +1,14 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import { supabase } from "@/integrations/supabase/client";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Calendar, Clock, MapPin } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Calendar, Clock, MapPin, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import projectorImg from "@/assets/equipment/projector.jpg";
 import laptopImg from "@/assets/equipment/laptop.jpg";
 import microscopeImg from "@/assets/equipment/microscope.jpg";
@@ -62,7 +68,81 @@ const equipment = [
 ];
 
 const EquipmentShowcase = () => {
+  const navigate = useNavigate();
   const [selectedItem, setSelectedItem] = useState<typeof equipment[0] | null>(null);
+  const [user, setUser] = useState<any>(null);
+  const [isStudent, setIsStudent] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [reservationDate, setReservationDate] = useState("");
+  const [timeSlot, setTimeSlot] = useState("");
+  const [notes, setNotes] = useState("");
+
+  useEffect(() => {
+    checkAuth();
+  }, []);
+
+  const checkAuth = async () => {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session) {
+      setUser(session.user);
+      
+      // Check if user is a student
+      const { data: roles } = await supabase
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", session.user.id);
+      
+      setIsStudent(roles?.some(r => r.role === "student") || false);
+    }
+  };
+
+  const handleReserve = (item: typeof equipment[0]) => {
+    if (!user) {
+      toast.error("Please sign in to make a reservation");
+      navigate("/auth");
+      return;
+    }
+    
+    if (!isStudent) {
+      toast.error("Only students can make equipment reservations");
+      return;
+    }
+    
+    setSelectedItem(item);
+  };
+
+  const handleSubmitReservation = async () => {
+    if (!reservationDate || !timeSlot) {
+      toast.error("Please fill in all required fields");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const { error } = await supabase
+        .from("equipment_reservations")
+        .insert({
+          student_id: user.id,
+          equipment_name: selectedItem?.name,
+          equipment_category: selectedItem?.category,
+          reservation_date: reservationDate,
+          time_slot: timeSlot,
+          notes: notes || null,
+        });
+
+      if (error) throw error;
+
+      toast.success("Reservation request submitted! Staff will review your request.");
+      setSelectedItem(null);
+      setReservationDate("");
+      setTimeSlot("");
+      setNotes("");
+    } catch (error: any) {
+      toast.error(error.message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
     <section className="py-24 px-4 bg-gradient-to-b from-background to-secondary/20">
@@ -110,7 +190,7 @@ const EquipmentShowcase = () => {
                     className="group-hover:shadow-glow transition-all"
                     onClick={(e) => {
                       e.stopPropagation();
-                      setSelectedItem(item);
+                      handleReserve(item);
                     }}
                   >
                     Reserve Now
@@ -138,22 +218,53 @@ const EquipmentShowcase = () => {
                 className="w-full h-full object-cover"
               />
             </div>
-            <div className="space-y-3">
-              <div className="flex items-center gap-3 text-muted-foreground">
-                <Calendar className="w-5 h-5 text-primary" />
-                <span>Select reservation date</span>
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="date">Reservation Date</Label>
+                <Input
+                  id="date"
+                  type="date"
+                  value={reservationDate}
+                  onChange={(e) => setReservationDate(e.target.value)}
+                  min={new Date().toISOString().split('T')[0]}
+                  required
+                />
               </div>
-              <div className="flex items-center gap-3 text-muted-foreground">
-                <Clock className="w-5 h-5 text-primary" />
-                <span>Choose time slot</span>
+              <div className="space-y-2">
+                <Label htmlFor="time">Time Slot</Label>
+                <Input
+                  id="time"
+                  type="time"
+                  value={timeSlot}
+                  onChange={(e) => setTimeSlot(e.target.value)}
+                  required
+                />
               </div>
-              <div className="flex items-center gap-3 text-muted-foreground">
-                <MapPin className="w-5 h-5 text-primary" />
-                <span>Pickup location: Campus Equipment Center</span>
+              <div className="space-y-2">
+                <Label htmlFor="notes">Additional Notes (Optional)</Label>
+                <Textarea
+                  id="notes"
+                  placeholder="Any special requirements or notes..."
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  rows={3}
+                />
+              </div>
+              <div className="flex items-start gap-2 p-3 bg-secondary/50 rounded-md text-sm">
+                <MapPin className="w-4 h-4 text-primary mt-0.5 flex-shrink-0" />
+                <span className="text-muted-foreground">
+                  Pickup location: Campus Equipment Center
+                </span>
               </div>
             </div>
             <div className="pt-4 space-y-2">
-              <Button className="w-full" size="lg">
+              <Button 
+                className="w-full" 
+                size="lg"
+                onClick={handleSubmitReservation}
+                disabled={loading}
+              >
+                {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Confirm Reservation
               </Button>
               <Button 
@@ -161,6 +272,7 @@ const EquipmentShowcase = () => {
                 className="w-full" 
                 size="lg"
                 onClick={() => setSelectedItem(null)}
+                disabled={loading}
               >
                 Cancel
               </Button>
