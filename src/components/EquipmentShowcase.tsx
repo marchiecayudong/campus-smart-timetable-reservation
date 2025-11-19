@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Calendar, Clock, MapPin, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { z } from "zod";
 import projectorImg from "@/assets/equipment/projector.jpg";
 import laptopImg from "@/assets/equipment/laptop.jpg";
 import microscopeImg from "@/assets/equipment/microscope.jpg";
@@ -67,6 +68,24 @@ const equipment = [
   },
 ];
 
+const reservationSchema = z.object({
+  reservationDate: z.string()
+    .min(1, "Date is required")
+    .refine((date) => {
+      const selectedDate = new Date(date);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      return selectedDate >= today;
+    }, "Date must be today or in the future"),
+  timeSlot: z.string()
+    .min(1, "Time slot is required")
+    .max(50, "Time slot must be less than 50 characters"),
+  notes: z.string()
+    .max(500, "Notes must be less than 500 characters")
+    .optional()
+    .transform(val => val?.trim() || "")
+});
+
 const EquipmentShowcase = () => {
   const navigate = useNavigate();
   const [selectedItem, setSelectedItem] = useState<typeof equipment[0] | null>(null);
@@ -112,22 +131,32 @@ const EquipmentShowcase = () => {
   };
 
   const handleSubmitReservation = async () => {
-    if (!reservationDate || !timeSlot) {
-      toast.error("Please fill in all required fields");
+    // Validate inputs
+    const validationResult = reservationSchema.safeParse({
+      reservationDate,
+      timeSlot,
+      notes
+    });
+
+    if (!validationResult.success) {
+      const firstError = validationResult.error.errors[0];
+      toast.error(firstError.message);
       return;
     }
 
     setLoading(true);
     try {
+      const validatedData = validationResult.data;
+      
       const { error } = await supabase
         .from("equipment_reservations")
         .insert({
           student_id: user.id,
           equipment_name: selectedItem?.name,
           equipment_category: selectedItem?.category,
-          reservation_date: reservationDate,
-          time_slot: timeSlot,
-          notes: notes || null,
+          reservation_date: validatedData.reservationDate,
+          time_slot: validatedData.timeSlot,
+          notes: validatedData.notes || null,
         });
 
       if (error) throw error;
